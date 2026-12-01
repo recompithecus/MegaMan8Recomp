@@ -1,7 +1,6 @@
 [submodule "psxrecomp"]
 	path = psxrecomp
-	url = https://github.com/simonwjackson/psxrecomp.git
-	branch = mm8-shape-candidate
+	url = https://github.com/recompithecus/psxrecomp.git
 [submodule "recomp-ui"]
 	path = recomp-ui
 	url = https://github.com/carlosbravoa/recomp-ui.git
