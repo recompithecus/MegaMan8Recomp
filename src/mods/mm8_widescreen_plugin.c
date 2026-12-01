@@ -405,6 +405,22 @@ static uint32_t mm8_far_layer_map(void) {
     return MM8_BLOCKMAP_BASE + (MM8_LAYERS - 1) * MM8_BLOCKMAP_STRIDE;
 }
 
+/* Repeat a backdrop behind actual stage art, not into the empty space
+ * outside the stage. Parallax scroll is independent: test the same screen
+ * interval in each nearer layer at that layer's own camera position. */
+static int mm8_nearer_art_spans(int x) {
+    for (int l = 0; l < MM8_LAYERS - 1; ++l) {
+        const uint32_t layer = MM8_LAYER_BASE + MM8_LAYER_STRIDE * (uint32_t)l;
+        if (!psx_mod_read_byte(layer)) continue;
+        const int cx = (int16_t)psx_mod_read_half(layer + 6u);
+        const int row = (int16_t)psx_mod_read_half(layer + 8u) >> 4;
+        const int left = (cx + x) >> 4, right = (cx + x + 15) >> 4;
+        if (mm8_tilecol_has_content(l, left, row) &&
+            (left == right || mm8_tilecol_has_content(l, right, row))) return 1;
+    }
+    return 0;
+}
+
 static int mm8_far_layer_sample(uint32_t map, int row, int col) {
     uint8_t blocks[MM8_MAP_BLOCK_COLUMNS];
     const uint32_t band = map + (uint32_t)(row / 16) * MM8_MAP_BLOCK_COLUMNS;
@@ -441,7 +457,8 @@ uint32_t mm8_vert_column_run(struct CPUState *cpu, int first) {
     const int row = world / 16;
     const int rows = (end - world + 15) / 16;
     const int to_seam = 16 - (row & 15);
-    const int sample = repeat ? mm8_far_layer_sample(map, row, col) : col;
+    int sample = repeat ? mm8_far_layer_sample(map, row, col) : col;
+    if (sample != col && !mm8_nearer_art_spans(x)) sample = col;
     if (sample < 0 || sample >= 512) return 0x800F99B4u;
     psx_mod_write_half(scratch + 4, (uint16_t)sample);
     psx_mod_write_half(scratch + 6, (uint16_t)row);
