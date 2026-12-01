@@ -196,8 +196,18 @@ screen_h_imms = ["0x100"]
 # this the reveal showed enemies popping in/out mid-screen at x 336..426
 # (the spawn strip re-armed them every frame while the keep-alive killed them).
 # Full-word guarded: an overlay entry only applies where the stage's code
-# holds exactly that instruction. Y bounds are deliberately not listed.
+# holds exactly that instruction.
 edge = [
+  # Vertical keep-alive: fixed and caller-supplied margins.
+  { address = "0x80104800", expected = "0x24A3FFC8", side = "top"    }, # camY-56
+  { address = "0x80104810", expected = "0x24A20128", side = "bottom" }, # camY+296
+  { address = "0x80104868", expected = "0x00A61823", side = "top"    }, # camY-my
+  { address = "0x80104878", expected = "0x24C200F0", side = "bottom" }, # my+240
+  # Vertical on-screen tests: height is relative to the adjusted top bound.
+  { address = "0x80104AB0", expected = "0x2442FFE0", side = "top"    }, # camY-32
+  { address = "0x80104AC4", expected = "0x24620180", side = "height" }, # top+384 (native guest span)
+  { address = "0x80104B40", expected = "0x00451023", side = "top"    }, # camY-my
+  { address = "0x80104B5C", expected = "0x24420140", side = "height" }, # top+2*my+320 (native guest span)
   # func_801047C8 keep-alive (fixed margins)
   { address = "0x801047D4", expected = "0x24A3FFC8", side = "left"  },  # addiu v1,a1,-56
   { address = "0x801047E4", expected = "0x24A30178", side = "right" },  # addiu v1,a1,376

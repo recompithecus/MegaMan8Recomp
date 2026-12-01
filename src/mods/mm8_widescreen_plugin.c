@@ -324,10 +324,10 @@ static void mm8_widescreen_activate(void) {
  * baked in: while scrolling right a 32 px STRIP [camX+336, camX+368) sweeps
  * ahead of the screen (16..48 px past the 320 edge), scrolling left the strip
  * is [camX-48, camX-16), and the room-entry scan (func_80101BF0) covers
- * [camX-48, camX+368) — plus the same in Y for vertical scroll. Each X bound
- * therefore describes one screen edge: a bound right of the camera's screen
- * centre is a RIGHT-edge bound and moves out by the right reveal, a bound left
- * of it by the left reveal (0 when left-anchored). A strip is thereby
+ * [camX-48, camX+368) — with analogous Y bounds for vertical scroll. Each bound
+ * therefore describes one screen edge: a bound past the camera's screen
+ * centre moves out by the right or bottom reveal; one before it moves out
+ * by the left or top reveal. A strip is thereby
  * TRANSLATED, not widened — widening it (an earlier version) let entries the
  * player had already scrolled past re-spawn while visible once their re-arm
  * timer ran out, because the 32 px sweep had become a 138 px band.
@@ -343,6 +343,8 @@ static void mm8_widescreen_activate(void) {
  */
 #define MM8_LAYER0_CAMX 0x801D291Au   /* camera struct 0x801D2914 + 6, s16 */
 
+extern int psx_ws_y_margin(void);
+
 static int32_t mm8_clamp_s16(int32_t v) {
     if (v < -32768) return -32768;
     if (v >  32767) return  32767;
@@ -353,17 +355,25 @@ static void mm8_widescreen_spawn_window(struct CPUState* cpu, uint32_t address) 
     (void)address;
     const int32_t ml = psx_mod_widescreen_x_margin_left();
     const int32_t mr = psx_mod_widescreen_x_margin_right();
-    if (ml <= 0 && mr <= 0) return;
-
-    const int32_t x_min = (int16_t)(uint16_t)(cpu->gpr[4] & 0xFFFFu);
-    const int32_t x_max = (int16_t)(uint16_t)(cpu->gpr[5] & 0xFFFFu);
-    if (x_min >= x_max) return;                 /* degenerate / unexpected */
-
-    const int32_t centre = (int16_t)psx_mod_read_half(MM8_LAYER0_CAMX) + 160;
-    const int32_t dmin = x_min < centre ? -(ml > 0 ? ml : 0) : (mr > 0 ? mr : 0);
-    const int32_t dmax = x_max < centre ? -(ml > 0 ? ml : 0) : (mr > 0 ? mr : 0);
-    cpu->gpr[4] = (uint32_t)mm8_clamp_s16(x_min + dmin);
-    cpu->gpr[5] = (uint32_t)mm8_clamp_s16(x_max + dmax);
+    const int32_t my = psx_ws_y_margin();
+    if (ml > 0 || mr > 0) {
+        const int32_t x_min = (int16_t)cpu->gpr[4];
+        const int32_t x_max = (int16_t)cpu->gpr[5];
+        if (x_min < x_max) {
+            const int32_t cx = (int16_t)psx_mod_read_half(MM8_LAYER0_CAMX) + MM8_VIEW_W / 2;
+            cpu->gpr[4] = (uint32_t)mm8_clamp_s16(x_min + (x_min < cx ? -ml : mr));
+            cpu->gpr[5] = (uint32_t)mm8_clamp_s16(x_max + (x_max < cx ? -ml : mr));
+        }
+    }
+    if (my > 0) {
+        const int32_t y_min = (int16_t)cpu->gpr[6];
+        const int32_t y_max = (int16_t)cpu->gpr[7];
+        if (y_min < y_max) {
+            const int32_t cy = (int16_t)psx_mod_read_half(MM8_LAYER0_CAMX + 2) + MM8_VIEW_H / 2;
+            cpu->gpr[6] = (uint32_t)mm8_clamp_s16(y_min + (y_min < cy ? -my : my));
+            cpu->gpr[7] = (uint32_t)mm8_clamp_s16(y_max + (y_max < cy ? -my : my));
+        }
+    }
 }
 
 /*
