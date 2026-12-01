@@ -26,6 +26,7 @@ psxrecomp_add_game_runtime(psx-runtime
     MAX_PLAYERS 1
     LAUNCHER_BOXART "${CMAKE_CURRENT_SOURCE_DIR}/launcher_assets/img/boxart.tga"
     APP_ICON "${CMAKE_CURRENT_SOURCE_DIR}/assets/psxrecomp.ico"
+    PRELOADED_MODS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded"
     GEN_MARKER "generated/SLUS_004.53_dispatch.c"
     GEN_FULL_GLOB "generated/SLUS_004.53_full_*.c"
     CODEGEN_SETUP_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/codegen_setup.c"
@@ -41,18 +42,6 @@ if(MM8_MOD_PLUGIN_SOURCES)
     target_sources(psx-runtime PRIVATE ${MM8_MOD_PLUGIN_SOURCES})
     target_include_directories(psx-runtime PRIVATE
         "${PSXRECOMP_ROOT}/runtime/include")
-endif()
-
-# Preload Mega Man 8's own mod catalog beside the runtime. The launcher's Mods
-# page reads <exe dir>/mods; the framework stages its own catalog there too, so
-# copy into the same directory rather than replacing it.
-set(MM8_PRELOADED_MODS "${CMAKE_CURRENT_SOURCE_DIR}/mods/preloaded")
-if(EXISTS "${MM8_PRELOADED_MODS}/packages")
-    add_custom_command(TARGET psx-runtime POST_BUILD
-        COMMAND ${CMAKE_COMMAND} -E copy_directory
-            "${MM8_PRELOADED_MODS}"
-            "$<TARGET_FILE_DIR:psx-runtime>/mods"
-        COMMENT "Preloading the Mega Man 8 mod catalog")
 endif()
 
 # Game-owned art that game.toml points at with a relative path (the widescreen

@@ -14,29 +14,6 @@ entry_pc = "0x800C0B3C"
 text_size = "0x00113000"
 stack_base = "0x801FFFF0"
 
-# ── Extracted disc tree (psxrecomp/docs/DISC_TREE.md) ──────────────────────
-# `bash tools/extract_disc.sh` unpacks the dump into game-assets/disc/ (cdrom/
-# = the 140 ISO files, audio/trackNN.wav = the two CD-DA tracks, meta/ = licence
-# area + PVD). When that directory exists the runtime mounts IT instead of the
-# bin/cue — the disc is re-synthesised sector by sector, byte-identical to the
-# dump while the tree is pristine (`psx-disc-tree verify` proves it), and files
-# edited/replaced/added under cdrom/ are served in place. PSX_DISC_TREE=0 forces
-# the image; --disc always wins. Everything under game-assets/ stays local.
-[disc_tree]
-dir = "game-assets/disc"
-# MM8 never looks files up by name: the EXE carries a table of {u32 LBA, u32
-# size, u32 first-word} triplets at 0x80136F7C, one per disc file in ISO order
-# (SLUS, SYSTEM.CNF, 6 STR, 15 OVL, 71 SOUND, 48 STDATA, END1.DA = 139). When
-# the tree relocates or resizes a file, the mounter rewrites that file's entry
-# in the served EXE (size in the entry's own unit: bytes for data files,
-# sectors x 2336 for STRs) and blesses the bytes in the text-image guard.
-[[disc_tree.lba_table]]
-address = "0x80136F7C"
-count = 139
-stride = 12
-lba_offset = 0
-size_offset = 4
-
 # Digests are for data Track 01 (first BINARY FILE / TRACK 01).
 [prepare_disc]
 out_dir = "disc"
@@ -57,14 +34,8 @@ out_dir = "generated"
 strict = true
 # Emit a psx_mod_function_entry() call at these addresses so trusted mod plugins
 # can hook them. Inert unless a plugin registers for the address.
-# 0x801023BC = camera min/max clamp (inset the camera at stage boundaries)
-# 0x80101C54 = set-table spawn window (activate objects past the wide edge)
-# 0x801014E8 = stage loader (developer stage-select override)
-# 0x800F90D4 / 0x800F98D8 = the two background builders (parallax quads and the
-# 16x16 tile columns). The camera inset must be applied HERE, not at the clamp
-# routine: func_80100E00 rewrites the scroll global every frame after that clamp
-# runs, so only a render-time inset survives to the screen.
-mod_function_entry_funcs = ["0x801023BC", "0x80101C54", "0x801014E8", "0x800F90D4", "0x800F98D8"]
+# Stage load, spawn window, background builder and direct-map column run.
+mod_function_entry_funcs = ["0x801014E8", "0x80101C54", "0x800F98D8", "0x800F99F8"]
 
 [runtime]
 # Dev debug-server port (TCP JSON protocol, RelWithDebInfo/Debug builds only).
@@ -108,35 +79,9 @@ renderer = "opengl"
 # selector switches this at runtime (persisted to settings.toml); one build
 # serves both.
 aspect_ratio = "4:3"
-# Present-time video filter (psxrecomp/docs/VIDEO_FILTERS.md). "none" is the
-# byte-identical default; the launcher's Display -> Video filter row (persisted
-# to settings.toml) or PSX_VIDEO_FILTER override it. Tokens: none, sharp,
-# scale2x, scale3x, 2xsai, super2xsai, supereagle, xbr2x, xbr3x, xbr4x,
-# scanlines, crt.
-filter = "none"
-# Parameters of the "scanlines" filter (0..1; see psxrecomp/docs/VIDEO_FILTERS.md).
-# Uncomment to change the title defaults; the ESC menu / settings.toml override.
-# scanline_opacity = 0.60
-# scanline_size    = 0.35
-# scanline_glow    = 0.50
 # Off for the bring-up baseline (MOVIE/*.STR MDEC + XA/CDDA). Revisit once the
 # MM8 STR player loop is understood.
 auto_skip_fmv = false
-# HD texture pack (psxrecomp/docs/TEXTURE_PACKS.md): a directory of
-# <tex_id>[-<pal_id>].png at integer multiples of the native texel rect,
-# sampled by both renderers when [video] supersampling >= 2. Offered in the
-# launcher ("HD textures", Display page) only when the directory exists;
-# `python3 psxrecomp/tools/texpack.py starter <dump> game-assets/textures/pack
-# --scale 2` makes the pixel-identical skeleton to repaint. Off = byte-identical.
-texture_pack = "game-assets/textures/pack"
-# HD movie pack (psxrecomp/docs/FMV_PACKS.md): <MOVIE>/NNNNN.png|jpg frame
-# sequences (CAPCOM15, ROCK8_0..ROCK8_4 — 320x240 @ 15 fps natively) presented
-# in place of the MDEC picture; the STR still streams and plays its own audio.
-# Offered in the launcher ("HD movies") only when the directory exists.
-# `PSX_FMV_DUMP=dir` dumps the native frames as the 1:1 skeleton;
-# `python3 psxrecomp/tools/fmv_pack.py from-video ...` builds a movie from any video.
-fmv_pack = "game-assets/movies/pack"
-
 # ── Widescreen (experimental, opt-in via the launcher) ────────────────────
 # MM8 is a pure-2D Capcom title of the X4 lineage, so it uses the framework's
 # NATIVE-WIDE path (full_2d) rather than the GTE squash hack: the game renders a
@@ -145,12 +90,10 @@ fmv_pack = "game-assets/movies/pack"
 # offer = true puts the Aspect ratio selector in the launcher. The game.toml
 # default above stays 4:3, so this changes nothing unless the player opts in.
 [widescreen]
-offer   = true
 full_2d = true
 
 # The opt-in spike adds equal margins without moving the stage camera.
-nw_anchor = "center"
-nw_anchor_gate = "bg2d"
+clear_reveal = true
 
 # Dock the gameplay HUD packet group as a unit, not the screen-space world.
 # Ordering-table rank 8 in three consecutive frames per state:
@@ -176,78 +119,10 @@ nw_left_hud_packet_hi = "0x80152E78"
 auto_screen_x = true
 screen_h_imms = ["0x100"]
 
-# Screen-EDGE bounds in the game logic (docs/WIDESCREEN.md "Off-screen logic").
-# MM8 keeps actors alive, flags them on-screen and spawns/parks them relative
-# to camX with the 4:3 width baked in as immediates: keep-alive
-# [camX-56, camX+376) (func_801047C8 / the parametric func_80104820 and
-# func_8012D274), on-screen (`inscrn`, actor+5) [camX-32, camX+352)
-# (func_80104A68 / parametric func_80104AEC, func_8012D1B0), objects placed at
-# the right edge (camX+336 / +352), and per-stage overlay code with the same
-# idiom. Left-anchored the left bounds are untouched (left margin 0) and the
-# right bounds move out by the 106 px reveal, so an actor lives, acts and
-# spawns just off the WIDE edge exactly as it did off the 4:3 one — without
-# this the reveal showed enemies popping in/out mid-screen at x 336..426
-# (the spawn strip re-armed them every frame while the keep-alive killed them).
-# Full-word guarded: an overlay entry only applies where the stage's code
-# holds exactly that instruction.
-edge = [
-  # Vertical keep-alive: fixed and caller-supplied margins.
-  { address = "0x80104800", expected = "0x24A3FFC8", side = "top"    }, # camY-56
-  { address = "0x80104810", expected = "0x24A20128", side = "bottom" }, # camY+296
-  { address = "0x80104868", expected = "0x00A61823", side = "top"    }, # camY-my
-  { address = "0x80104878", expected = "0x24C200F0", side = "bottom" }, # my+240
-  # Vertical on-screen tests: height is relative to the adjusted top bound.
-  { address = "0x80104AB0", expected = "0x2442FFE0", side = "top"    }, # camY-32
-  { address = "0x80104AC4", expected = "0x24620180", side = "height" }, # top+384 (native guest span)
-  { address = "0x80104B40", expected = "0x00451023", side = "top"    }, # camY-my
-  { address = "0x80104B5C", expected = "0x24420140", side = "height" }, # top+2*my+320 (native guest span)
-  # func_801047C8 keep-alive (fixed margins)
-  { address = "0x801047D4", expected = "0x24A3FFC8", side = "left"  },  # addiu v1,a1,-56
-  { address = "0x801047E4", expected = "0x24A30178", side = "right" },  # addiu v1,a1,376
-  # func_80104820 keep-alive (parametric margin)
-  { address = "0x80104834", expected = "0x00E51823", side = "left"  },  # subu v1,a3,a1   camX-mx
-  { address = "0x80104844", expected = "0x24A30140", side = "right" },  # addiu v1,a1,320 camX+mx+320
-  # func_80104A68 inscrn (fixed)
-  { address = "0x80104A80", expected = "0x2442FFE0", side = "left"  },  # addiu v0,v0,-32
-  { address = "0x80104A94", expected = "0x24620180", side = "width" },  # addiu v0,v1,384 (from the left bound)
-  # func_80104AEC inscrn (parametric)
-  { address = "0x80104B04", expected = "0x00451023", side = "left"  },  # subu v0,v0,a1
-  { address = "0x80104B24", expected = "0x24420140", side = "width" },  # addiu v0,v0,320 (from the left bound)
-  # func_8012D1B0 inscrn (parametric, second copy)
-  { address = "0x8012D1F4", expected = "0x00431023", side = "left"  },  # subu v0,v0,v1
-  { address = "0x8012D214", expected = "0x24420140", side = "width" },  # addiu v0,v0,320 (from the left bound)
-  # func_8012D274 keep-alive (parametric, second copy)
-  { address = "0x8012D284", expected = "0x00E51823", side = "left"  },  # subu v1,a3,a1
-  { address = "0x8012D294", expected = "0x24A30140", side = "right" },  # addiu v1,a1,320
-  # actor parked 16 px past the right edge (func_8011BFxx)
-  { address = "0x8011C01C", expected = "0x24420150", side = "right" },  # addiu v0,v0,336
-  # stage overlays (OVL/STAGEnn.BIN at 0x801D8000; word-guarded per stage)
-  { address = "0x801DDAFC", expected = "0x24420178", side = "right" },  # STAGE00 camX+376 < x -> state 2
-  { address = "0x801E07F0", expected = "0x24420178", side = "right" },  # STAGE00 camX+376 < x
-  { address = "0x801E5230", expected = "0x2442FFC8", side = "left"  },  # STAGE01 x < camX-56
-  { address = "0x801E6080", expected = "0x24420160", side = "right" },  # STAGE03 spawn at camX+352
-  { address = "0x801E5D80", expected = "0x2482FFC8", side = "left"  },  # STAGE04 keep-alive camX-56
-  { address = "0x801E5D8C", expected = "0x24820178", side = "right" },  # STAGE04 keep-alive camX+376
-  { address = "0x801E40C4", expected = "0x24420140", side = "right" },  # STAGE06 camX+320 < x
-  { address = "0x801E4250", expected = "0x24420140", side = "right" },  # STAGE06 x < camX+320
-  { address = "0x801E0138", expected = "0x2444FFD0", side = "left"  },  # STAGE07 window camX-48
-  { address = "0x801E013C", expected = "0x24480170", side = "right" },  # STAGE07 window camX+368
-  { address = "0x801DB3BC", expected = "0x2442FFC0", side = "left"  },  # STAGE09 spawn at camX-64
-  { address = "0x801E4340", expected = "0x24420160", side = "right" },  # STAGE0B spawn at camX+352
-  { address = "0x801E5B10", expected = "0x24420160", side = "right" },  # STAGE0B spawn at camX+352
-  { address = "0x801F447C", expected = "0x2442FFC0", side = "left"  },  # STAGE0D spawn at camX-64
-  # bias+range keep-alive idiom: alive iff (x-camX+K) <u W  ->  [-K, W-K)
-  { address = "0x80125170", expected = "0x24420014", side = "bias"  },  # main EXE  addiu v0,v0,20 / sltiu 348 -> [-20, 328)
-  { address = "0x80125178", expected = "0x2C42015C", side = "range" },
-  { address = "0x801E7B34", expected = "0x24420037", side = "bias"  },  # STAGE03 hover platform: addiu 55 / sltiu 431 -> [-55, 376) — the Tengu gap platform died on spawn without this
-  { address = "0x801E7B38", expected = "0x2C4201AF", side = "range" },
-  { address = "0x801DDE64", expected = "0x24420063", side = "bias"  },  # STAGE03 addiu 99 / sltiu 519 -> [-99, 420)
-  { address = "0x801DDE68", expected = "0x2C420207", side = "range" },
-  { address = "0x801DD4AC", expected = "0x24420063", side = "bias"  },  # STAGE0B same idiom
-  { address = "0x801DD4B0", expected = "0x2C420207", side = "range" },
-  { address = "0x801DB85C", expected = "0x24420010", side = "bias"  },  # DEMO.BIN addiu 16 / sltiu 353 -> [-16, 337)
-  { address = "0x801DB864", expected = "0x2C420161", side = "range" },
-]
+# MM8's exact EXE bounds are symmetric around the original picture.
+bias_lower_sites = ["0x801047D4", "0x80104A80"]
+bias_sites = ["0x801047E4", "0x80104844", "0x8012D294", "0x8011C01C", "0x80125170"]
+range_sites = ["0x80125178"]
 
 # Background tile loop. MM8's renderer is func_800F98D8: 21 columns of 16x16
 # tiles, two layers, packets built in scratchpad and DMA'd from 0x801CB400.
