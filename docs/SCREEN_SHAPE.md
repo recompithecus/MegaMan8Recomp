@@ -26,9 +26,17 @@ position, native columns, depth order, or the foreground. The rule applies to
 all stages, not to a stage number. It infers periodicity from content; it is
 not proof of an engine wrap flag. At the Tengu rooftop, layer 2 row 1 reads
 `00 a9 aa ab a9 aa ab a9 00 …`; layer 0 row 2 still has art under the left
-reveal (`00 90 91 92 …`). On the opening beach, nearer terrain does not extend
-left; the empty space there stays black. GL mirrors native full-band untextured overlays through the revealed
-rows. Black bars surround native Window scanouts. The coloured loading
+reveal (`00 90 91 92 …`). Window uses Smart's tile-map probe on the horizontal
+axis. It puts the whole drawable reveal on the available side at a map edge,
+then returns to centre as map becomes available. The view can move by up to
+three native pixels per guest frame. If the map cannot fill the width, any
+unavoidable void is split across the sides. Actor bounds and emitted tile
+columns follow the split; the underlying game camera is unchanged.
+
+Vert+ keeps its centred reveal for now. A vertical slide needs a row probe
+that distinguishes scenery gaps from map edges and per-parity Y placement
+for the GL sidecars, including a zero-top or zero-bottom reveal. GL mirrors
+native full-band untextured overlays through the revealed rows. Black bars surround native Window scanouts. The coloured loading
 card itself does not fill the window, and fades/flashes lack a verified replay.
 
 ## HUD and screen-class audit

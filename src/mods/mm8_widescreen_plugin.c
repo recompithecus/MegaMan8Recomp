@@ -1,6 +1,7 @@
 #include "mod_plugins.h"
 #include "cpu_state.h"
 #include "mm8_tile_band.h"
+#include "mm8_window_placement.h"
 
 #include <stdint.h>
 #include <string.h>
@@ -166,7 +167,7 @@ static int32_t mm8_content_px(int side, int32_t extra) {
         const int32_t tr0 = (int16_t)psx_mod_read_half(layer + 8u) >> 4;
         int32_t px = 0;
         if (side < 0) {
-            for (int32_t tc = cx >> 4; px < extra; tc--) {
+            for (int32_t tc = (cx - s_window_canvas) >> 4; px < extra; tc--) {
                 if (!mm8_tilecol_has_content(L, tc, tr0)) break;
                 px = cx - tc * 16;                       /* to this column's left edge */
             }
@@ -202,13 +203,13 @@ static int mm8_scene_is_tiled(void) {
 static void mm8_widescreen_place_window(void) {
     const int32_t extra = psx_mod_widescreen_extra();
     if (s_window_canvas) {
-        const int32_t margin = extra / 2;
-        if (!margin || !mm8_scene_is_tiled()) {
-            psx_mod_widescreen_set_window(-1, 0, 0);
-            return;
+        if (extra > 0 && mm8_scene_is_tiled()) {
+            const int cl = mm8_content_px(-1, extra);
+            const int cr = mm8_content_px(+1, extra);
+            psx_mod_widescreen_slide(mm8_window_left(extra, cl, cr), cl, cr);
+        } else if (extra > 0) {
+            psx_mod_widescreen_slide(extra / 2, extra, extra);
         }
-        psx_mod_widescreen_set_window(-1, margin - mm8_content_px(-1, margin),
-                                     margin - mm8_content_px(+1, margin));
         return;
     }
     if (extra <= 0) return;
@@ -399,9 +400,10 @@ static void mm8_widescreen_spawn_window(struct CPUState* cpu, uint32_t address) 
 
 static void mm8_widescreen_world_gate(struct CPUState* cpu, uint32_t address) {
     (void)cpu; (void)address;
-    psx_mod_widescreen_set_world(psx_mod_read_byte(MM8_PLAYER_ACTOR) != 0);
+    const int world = psx_mod_read_byte(MM8_PLAYER_ACTOR) != 0;
+    psx_mod_widescreen_set_world(world);
+    if (!s_window_canvas || world) mm8_widescreen_place_window();
     mm8_widescreen_tile_arena();
-    mm8_widescreen_place_window();
 }
 
 PSX_MOD_CONSTRUCTOR(mm8_register_widescreen_plugin) {
