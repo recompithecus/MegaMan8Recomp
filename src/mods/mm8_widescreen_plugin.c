@@ -126,6 +126,9 @@ static void mm8_widescreen_tile_arena(void) {
 #define MM8_BLOCKMAP_STRIDE 0x400u
 #define MM8_TILE_TABLE      0x80171C3Cu   /* 16x16-tile blocks of 512 bytes */
 #define MM8_VIEW_W          320
+#define MM8_VIEW_H          240
+#define MM8_STAGE_INDEX     0x801C336Eu
+#define MM8_STAGE_TENGU     1
 
 static int s_camera_mode = 3;        /* 1 left, 0 center, 3 smart */
 
@@ -393,6 +396,26 @@ PSX_MOD_CONSTRUCTOR(mm8_register_widescreen_plugin) {
     (void)psx_mod_register_function_entry_plugin(
         "mm8.widescreen", 0x800F98D8u, mm8_widescreen_world_gate);
 }
+/* The first rooftop's far map has A9 AA AB A9 AA AB A9 at block
+ * columns 1..7. The empty slots beside it are not part of that tile cycle.
+ * Continue the authored cycle in the reveal only, and only in this row of
+ * this layer. Later maps (including finite sky bands) need their own proof. */
+static int mm8_tengu_sky_column(uint32_t map, int row, int col, int x) {
+    enum { block_tiles = 16, first_block = 1, period = 3, end_block = 8 };
+    if (map != MM8_BLOCKMAP_BASE + 2 * MM8_BLOCKMAP_STRIDE || row / block_tiles != 1 ||
+        psx_mod_read_byte(MM8_STAGE_INDEX) != MM8_STAGE_TENGU ||
+        !(x <= -16 || x >= MM8_VIEW_W) ||
+        (col >= first_block * block_tiles && col < end_block * block_tiles))
+        return col;
+    const uint32_t band = map + 32;
+    for (int i = first_block; i < end_block; ++i)
+        if (psx_mod_read_byte(band + i) != 0xa9 + (i - first_block) % period)
+            return col;
+    const int cycle = period * block_tiles;
+    const int start = first_block * block_tiles;
+    return start + ((col - start) % cycle + cycle) % cycle;
+}
+
 /* CPS continuation from the two original JALs into func_800F99F8. The
  * helper increments scratch +10 by 16 for every visited row, even empty
  * ones. Use that cursor on return; no host iterator state survives a yield. */
@@ -400,17 +423,28 @@ uint32_t mm8_vert_column_run(struct CPUState *cpu, int first) {
     const int m = psx_mod_widescreen_y_margin();
     if (!s_window_canvas || !psx_mod_read_byte(MM8_PLAYER_ACTOR)) return 0x800F99F8u;
     const uint32_t scratch = cpu->gpr[16];
-    const int col = (int16_t)psx_mod_read_half(scratch + 4);
+    const int x = (int16_t)psx_mod_read_half(scratch + 8);
+    const int camx = (int16_t)psx_mod_read_half(scratch);
+    const int col = (camx + x) / 16; /* screen cursor + scroll is tile-aligned */
     const int cam = (int16_t)psx_mod_read_half(scratch + 2);
-    if (col < 0 || col >= 512) return 0x800F99B4u;
-    if (!m) return 0x800F99F8u;
+    const uint32_t map = psx_mod_read_word(scratch + 12);
+    const int row0 = (int16_t)psx_mod_read_half(scratch + 6);
+    /* Restore the real column before the guest increments its cursor. */
+    psx_mod_write_half(scratch + 4, (uint16_t)col);
+    if (!m) {
+        const int sample = first ? mm8_tengu_sky_column(map, row0, col, x) : col;
+        if (sample != col) psx_mod_write_half(scratch + 4, (uint16_t)sample);
+        if (sample < 0 || sample >= 512) return 0x800F99B4u;
+        return 0x800F99F8u;
+    }
     int world = first ? (cam - m) & ~15 : cam + (int16_t)psx_mod_read_half(scratch + 10);
     if (world < 0) world = 0;
-    const int end = cam + 240 + m;
+    const int end = cam + MM8_VIEW_H + m;
     if (world >= end || world >= 8192) return 0x800F99B4u;
     const int row = world / 16;
     const int rows = (end - world + 15) / 16;
     const int to_seam = 16 - (row & 15);
+    if (col < 0 || col >= 512) return 0x800F99B4u;
     psx_mod_write_half(scratch + 6, (uint16_t)row);
     psx_mod_write_half(scratch + 10, (uint16_t)(world - cam));
     cpu->gpr[4] = scratch;
