@@ -155,6 +155,60 @@ static int mm8_tilecol_has_content(int L, int32_t tc, int32_t tr0) {
     return 0;
 }
 
+static int mm8_far_layer_column(int row, int col, int x);
+
+/* Sample the same block band and repeat rule used by the tile emitter. A
+ * slice of foreground does not prove its background continues underneath. */
+static int mm8_window_column(int layer, int row, int col, int x) {
+    int last_col = -1, last_band = -1;
+    for (int r = row; r < row + 16; ++r) {
+        if (r < 0 || r >= 512) continue;
+        int sample = col;
+        if (layer == MM8_LAYERS - 1) {
+            if (r / 16 != last_band) {
+                last_col = mm8_far_layer_column(r, col, x);
+                last_band = r / 16;
+            }
+            sample = last_col;
+        }
+        if (sample < 0 || sample >= 512) continue;
+        const uint32_t map = MM8_BLOCKMAP_BASE + MM8_BLOCKMAP_STRIDE * (uint32_t)layer;
+        const uint32_t block = psx_mod_read_byte(map + (uint32_t)(r / 16 * 32 + sample / 16));
+        const uint32_t tile = (uint32_t)((r & 15) * 16 + (sample & 15));
+        if (psx_mod_read_half(MM8_TILE_TABLE + block * 512u + tile * 2u)) return 1;
+    }
+    return 0;
+}
+
+typedef struct { int covered, authored; } Mm8WindowReach;
+
+static Mm8WindowReach mm8_window_reach(int side, int extra) {
+    const int edge = side < 0 ? 0 : MM8_VIEW_W;
+    int covered = extra, authored = 0, seen = 0;
+    for (int l = 0; l < MM8_LAYERS; ++l) {
+        const uint32_t layer = MM8_LAYER_BASE + MM8_LAYER_STRIDE * (uint32_t)l;
+        if (!psx_mod_read_byte(layer)) continue;
+        const int cx = (int16_t)psx_mod_read_half(layer + 6u);
+        const int row = (int16_t)psx_mod_read_half(layer + 8u) >> 4;
+        const int boundary = cx + edge;
+        int px = 0;
+        for (int col = (boundary - (side < 0)) >> 4; px < extra; col += side) {
+            if (!mm8_window_column(l, row, col, col * 16 - cx)) break;
+            px = side < 0 ? boundary - col * 16 : (col + 1) * 16 - boundary;
+        }
+        if (px > authored) authored = px;
+        // An enabled but unused layer has no bearing on this view.
+        int visible = 0;
+        for (int x = 8; x < MM8_VIEW_W; x += 16) {
+            if (mm8_tilecol_has_content(l, (cx + x) >> 4, row)) { visible = 1; break; }
+        }
+        if (!visible) continue;
+        seen = 1;
+        if (px < covered) covered = px;
+    }
+    return (Mm8WindowReach){seen ? covered : 0, authored > extra ? extra : authored};
+}
+
 /* Pixels of background adjoining the 4:3 view on one side (-1 left, +1 right),
  * capped at `extra`. Exact: a layer's content ends on a world tile boundary,
  * which the camera's sub-tile offset turns into an exact screen position. */
@@ -167,7 +221,7 @@ static int32_t mm8_content_px(int side, int32_t extra) {
         const int32_t tr0 = (int16_t)psx_mod_read_half(layer + 8u) >> 4;
         int32_t px = 0;
         if (side < 0) {
-            for (int32_t tc = (cx - s_window_canvas) >> 4; px < extra; tc--) {
+            for (int32_t tc = cx >> 4; px < extra; tc--) {
                 if (!mm8_tilecol_has_content(L, tc, tr0)) break;
                 px = cx - tc * 16;                       /* to this column's left edge */
             }
@@ -204,9 +258,10 @@ static void mm8_widescreen_place_window(void) {
     const int32_t extra = psx_mod_widescreen_extra();
     if (s_window_canvas) {
         if (extra > 0 && mm8_scene_is_tiled()) {
-            const int cl = mm8_content_px(-1, extra);
-            const int cr = mm8_content_px(+1, extra);
-            psx_mod_widescreen_slide(mm8_window_left(extra, cl, cr), cl, cr);
+            const Mm8WindowReach l = mm8_window_reach(-1, extra);
+            const Mm8WindowReach r = mm8_window_reach(+1, extra);
+            psx_mod_widescreen_slide(mm8_window_left(extra, l.covered, r.covered),
+                                     l.authored, r.authored);
         } else if (extra > 0) {
             psx_mod_widescreen_slide(extra / 2, extra, extra);
         }
@@ -448,6 +503,12 @@ static int mm8_far_layer_sample(uint32_t map, int row, int col) {
     return mm8_repeat_column(blocks, col);
 }
 
+static int mm8_far_layer_column(int row, int col, int x) {
+    if (x > -16 && x < MM8_VIEW_W) return col;
+    const int sample = mm8_far_layer_sample(mm8_far_layer_map(), row, col);
+    return sample != col && mm8_nearer_art_spans(x) ? sample : col;
+}
+
 /* CPS continuation from the two original JALs into func_800F99F8. The
  * helper increments scratch +10 by 16 for every visited row, even empty
  * ones. Use that cursor on return; no host iterator state survives a yield. */
@@ -461,7 +522,7 @@ uint32_t mm8_vert_column_run(struct CPUState *cpu, int first) {
     const int col = (camx + x) / 16; /* screen cursor + scroll is tile-aligned */
     const int cam = (int16_t)psx_mod_read_half(scratch + 2);
     const uint32_t map = psx_mod_read_word(scratch + 12);
-    const int repeat = !mb && map == mm8_far_layer_map() && (x <= -16 || x >= MM8_VIEW_W);
+    const int repeat = map == mm8_far_layer_map() && (x <= -16 || x >= MM8_VIEW_W);
     /* Restore the real column before the guest increments its cursor. */
     psx_mod_write_half(scratch + 4, (uint16_t)col);
     if (!mb && !repeat)
@@ -474,8 +535,8 @@ uint32_t mm8_vert_column_run(struct CPUState *cpu, int first) {
     const int row = world / 16;
     const int rows = (end - world + 15) / 16;
     const int to_seam = 16 - (row & 15);
-    int sample = repeat ? mm8_far_layer_sample(map, row, col) : col;
-    if (sample != col && !mm8_nearer_art_spans(x)) sample = col;
+    const int sample = repeat && world < cam + MM8_VIEW_H && world + 16 > cam
+        ? mm8_far_layer_column(row, col, x) : col;
     if (sample < 0 || sample >= 512) return 0x800F99B4u;
     psx_mod_write_half(scratch + 4, (uint16_t)sample);
     psx_mod_write_half(scratch + 6, (uint16_t)row);
