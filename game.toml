@@ -148,48 +148,19 @@ fmv_pack = "game-assets/movies/pack"
 offer   = true
 full_2d = true
 
-# Anchor the native-wide reveal on the LEFT: the wide frame's left edge is
-# exactly the 4:3 left edge and the whole 106 px is revealed on the right. MM8's
-# gameplay is authored against that left edge (the camera clamps at the map's
-# left boundary, the player is walled at the screen edge, stages start with the
-# camera at Xmin), so a centred reveal either shows un-authored map on the left
-# at every boundary or needs the camera moved off its authored positions to
-# hide it (the retired camera-inset hack — foreground and playable area then
-# disagreed). Left-anchored, background / foreground / walkable area line up
-# with 4:3 by construction and the player simply sees further ahead.
-nw_anchor = "dynamic"   # the widescreen plugin's Camera option picks left / center / dynamic ("smart") at activation
-# ...but only while the stage world is drawn (frames the [widescreen.bg2d]
-# tile renderer ran). The pause menu, title, stage select, results and boss
-# intro draw their own fixed 320-wide layouts; centred, they sit in the middle
-# of the wide frame with the reveal split both sides (the pause wipe hides the
-# flip: the stage renderer stops on the black frame).
+# The opt-in spike adds equal margins without moving the stage camera.
+nw_anchor = "center"
 nw_anchor_gate = "bg2d"
-# Border painted over presented columns that fall beyond the authored map
-# (stage starts / room ends under the centred and smart cameras, vertical
-# shafts). Any PNG; scaled to the wide frame; the plugin reports the void
-# columns from the camera bounds.
-nw_border = "assets/widescreen_border.png"
-# ...and paint the same image into the window's pillarbox side bars when a 4:3
-# frame meets a wide window (widescreen off in fullscreen, menus): the loading
-# screen's Metool pattern instead of black. Movies keep the cinematic black.
-border_43 = true
 
-# HUD re-anchoring. MM8 builds the player health/weapon/life HUD into a
-# dedicated double-buffered GP0 packet arena, separate from the background tile
-# arena (0x801C7000+) and the sprite arenas. Commands sourced from this range
-# are re-anchored to the true 16:9 edges (left-third pieces to the left edge);
-# everything else is untouched.
-#
-# Found by dumping a gameplay frame and isolating ordering-table rank 8: a 0x2C
-# quad plus nine 0x7C sprites at native x 10..30, y 24..88 — the bar, the weapon
-# icon and the life counter. Both buffers observed across 8 frames:
-#   0x80152974..0x80152AE4  and  0x80152D54..0x80152DD4
-# The range below brackets both with margin; nothing else draws from it.
-#
-# The unfiltered nw_hud_corners mode must stay OFF: MM8's world is itself made
-# of screen-space 2D primitives, so an unfiltered rule would drag scenery too.
+# Dock the gameplay HUD packet group as a unit, not the screen-space world.
+# Ordering-table rank 8 in three consecutive frames per state:
+#   Buster only:   quads 0x80152974/0x8015299C; sprites through 0x80152DD4.
+#   Mega Ball on:  two bar quads; weapon sprites precede the health/life
+#                  sprites and push the latter through 0x80152E74 on parity 1.
+# Stop after that last GP0 command word; the rest of the arena is unproven.
+# Keep nw_hud_corners off: an unfiltered rule would also translate scenery.
 nw_left_hud_packet_lo = "0x80152900"
-nw_left_hud_packet_hi = "0x80152E00"
+nw_left_hud_packet_hi = "0x80152E78"
 
 # The dominant mechanism for a 2D title. The recompiler scans for the game's
 # screen-extent reject — a width compare against 320 paired with a height
@@ -218,8 +189,18 @@ screen_h_imms = ["0x100"]
 # this the reveal showed enemies popping in/out mid-screen at x 336..426
 # (the spawn strip re-armed them every frame while the keep-alive killed them).
 # Full-word guarded: an overlay entry only applies where the stage's code
-# holds exactly that instruction. Y bounds are deliberately not listed.
+# holds exactly that instruction.
 edge = [
+  # Vertical keep-alive: fixed and caller-supplied margins.
+  { address = "0x80104800", expected = "0x24A3FFC8", side = "top"    }, # camY-56
+  { address = "0x80104810", expected = "0x24A20128", side = "bottom" }, # camY+296
+  { address = "0x80104868", expected = "0x00A61823", side = "top"    }, # camY-my
+  { address = "0x80104878", expected = "0x24C200F0", side = "bottom" }, # my+240
+  # Vertical on-screen tests: height is relative to the adjusted top bound.
+  { address = "0x80104AB0", expected = "0x2442FFE0", side = "top"    }, # camY-32
+  { address = "0x80104AC4", expected = "0x24620180", side = "height" }, # top+384 (native guest span)
+  { address = "0x80104B40", expected = "0x00451023", side = "top"    }, # camY-my
+  { address = "0x80104B5C", expected = "0x24420140", side = "height" }, # top+2*my+320 (native guest span)
   # func_801047C8 keep-alive (fixed margins)
   { address = "0x801047D4", expected = "0x24A3FFC8", side = "left"  },  # addiu v1,a1,-56
   { address = "0x801047E4", expected = "0x24A30178", side = "right" },  # addiu v1,a1,376
