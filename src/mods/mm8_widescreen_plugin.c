@@ -35,6 +35,7 @@
  */
 extern void gpu_ws_mmx6_set_freshfix(int on);
 extern int psx_mod_widescreen_y_margin(void);
+extern int psx_mod_widescreen_y_margin_bottom(void);
 extern void gpu_ws_set_early_void(void);
 
 
@@ -73,7 +74,7 @@ static int s_window_canvas;
 static uint32_t s_tile_arena = 0;            /* our A|B pair, 0 = not allocated */
 
 static void mm8_widescreen_tile_arena(void) {
-    if (psx_mod_widescreen_y_margin() <= 0 &&
+    if (psx_mod_widescreen_y_margin_bottom() <= 0 &&
         psx_mod_widescreen_x_margin_left() <= 0 &&
         psx_mod_widescreen_x_margin_right() <= 0) return;
     if (!s_tile_arena) return;
@@ -278,6 +279,9 @@ static void mm8_widescreen_activate(void) {
                 s_window_canvas = 1;
                 psx_mod_widescreen_set_anchor(0);
                 psx_mod_enable_drawable_hor_plus();
+                if (psx_mod_option_value("mm8.enhancement.widescreen", "widescreen",
+                                         "pixel-scale", v, (uint32_t)sizeof v) && !strcmp(v, "integer"))
+                    psx_mod_enable_integer_canvas();
                 gpu_ws_set_early_void();
                 const int edges = !psx_mod_option_value("mm8.enhancement.widescreen",
                     "widescreen", "hud-position", v, (uint32_t)sizeof v) || strcmp(v, "native");
@@ -344,6 +348,7 @@ static void mm8_widescreen_activate(void) {
 #define MM8_LAYER0_CAMX 0x801D291Au   /* camera struct 0x801D2914 + 6, s16 */
 
 extern int psx_ws_y_margin(void);
+extern int psx_ws_y_margin_bottom(void);
 
 static int32_t mm8_clamp_s16(int32_t v) {
     if (v < -32768) return -32768;
@@ -355,7 +360,7 @@ static void mm8_widescreen_spawn_window(struct CPUState* cpu, uint32_t address) 
     (void)address;
     const int32_t ml = psx_mod_widescreen_x_margin_left();
     const int32_t mr = psx_mod_widescreen_x_margin_right();
-    const int32_t my = psx_ws_y_margin();
+    const int32_t mt = psx_ws_y_margin(), mb = psx_ws_y_margin_bottom();
     if (ml > 0 || mr > 0) {
         const int32_t x_min = (int16_t)cpu->gpr[4];
         const int32_t x_max = (int16_t)cpu->gpr[5];
@@ -365,13 +370,13 @@ static void mm8_widescreen_spawn_window(struct CPUState* cpu, uint32_t address) 
             cpu->gpr[5] = (uint32_t)mm8_clamp_s16(x_max + (x_max < cx ? -ml : mr));
         }
     }
-    if (my > 0) {
+    if (mb > 0) {
         const int32_t y_min = (int16_t)cpu->gpr[6];
         const int32_t y_max = (int16_t)cpu->gpr[7];
         if (y_min < y_max) {
             const int32_t cy = (int16_t)psx_mod_read_half(MM8_LAYER0_CAMX + 2) + MM8_VIEW_H / 2;
-            cpu->gpr[6] = (uint32_t)mm8_clamp_s16(y_min + (y_min < cy ? -my : my));
-            cpu->gpr[7] = (uint32_t)mm8_clamp_s16(y_max + (y_max < cy ? -my : my));
+            cpu->gpr[6] = (uint32_t)mm8_clamp_s16(y_min + (y_min < cy ? -mt : mb));
+            cpu->gpr[7] = (uint32_t)mm8_clamp_s16(y_max + (y_max < cy ? -mt : mb));
         }
     }
 }
@@ -445,24 +450,24 @@ static int mm8_far_layer_sample(uint32_t map, int row, int col) {
  * helper increments scratch +10 by 16 for every visited row, even empty
  * ones. Use that cursor on return; no host iterator state survives a yield. */
 uint32_t mm8_vert_column_run(struct CPUState *cpu, int first) {
-    const int m = psx_mod_widescreen_y_margin();
+    const int mt = psx_mod_widescreen_y_margin(), mb = psx_mod_widescreen_y_margin_bottom();
     if (!s_window_canvas || !psx_mod_read_byte(MM8_PLAYER_ACTOR) ||
-        (!m && !psx_mod_widescreen_extra())) return 0x800F99F8u;
+        (!mb && !psx_mod_widescreen_extra())) return 0x800F99F8u;
     const uint32_t scratch = cpu->gpr[16];
     const int x = (int16_t)psx_mod_read_half(scratch + 8);
     const int camx = (int16_t)psx_mod_read_half(scratch);
     const int col = (camx + x) / 16; /* screen cursor + scroll is tile-aligned */
     const int cam = (int16_t)psx_mod_read_half(scratch + 2);
     const uint32_t map = psx_mod_read_word(scratch + 12);
-    const int repeat = !m && map == mm8_far_layer_map() && (x <= -16 || x >= MM8_VIEW_W);
+    const int repeat = !mb && map == mm8_far_layer_map() && (x <= -16 || x >= MM8_VIEW_W);
     /* Restore the real column before the guest increments its cursor. */
     psx_mod_write_half(scratch + 4, (uint16_t)col);
-    if (!m && !repeat)
+    if (!mb && !repeat)
         return col < 0 || col >= 512 ? 0x800F99B4u : 0x800F99F8u;
-    int world = first ? (cam - m) & ~15 : cam + (int16_t)psx_mod_read_half(scratch + 10);
+    int world = first ? (cam - mt) & ~15 : cam + (int16_t)psx_mod_read_half(scratch + 10);
     if (world < 0) world = 0;
     /* Horizontal reveal keeps the guest's two runs of 16 rows in total. */
-    const int end = m ? cam + MM8_VIEW_H + m : (cam & ~15) + 16 * 16;
+    const int end = mb ? cam + MM8_VIEW_H + mb : (cam & ~15) + 16 * 16;
     if (world >= end || world >= 8192) return 0x800F99B4u;
     const int row = world / 16;
     const int rows = (end - world + 15) / 16;

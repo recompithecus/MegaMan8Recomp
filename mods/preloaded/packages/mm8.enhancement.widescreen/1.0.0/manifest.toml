@@ -63,6 +63,23 @@ label = "Screen edges"
 value = "native"
 label = "4:3 area"
 
+[[option]]
+feature = "widescreen"
+id = "pixel-scale"
+label = "Pixel scale"
+description = "With the Window camera and OpenGL, Integer draws each pixel at a whole-number size and shows more of the stage. Sharp fit uses fractional scaling to fit the picture. Small windows fall back to Sharp fit. Applies when you launch the game."
+group = "Display"
+type = "choice"
+default = "sharp-fit"
+
+[[option.choice]]
+value = "integer"
+label = "Integer"
+
+[[option.choice]]
+value = "sharp-fit"
+label = "Sharp fit"
+
 [[plugin]]
 feature = "widescreen"
 id = "mm8.widescreen"
