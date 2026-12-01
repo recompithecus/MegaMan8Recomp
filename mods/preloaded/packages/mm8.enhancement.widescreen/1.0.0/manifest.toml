@@ -46,6 +46,23 @@ label = "Left edge anchored"
 value = "window"
 label = "Window"
 
+[[option]]
+feature = "widescreen"
+id = "hud-position"
+label = "HUD Position"
+description = "With the Window camera, keep the HUD at the picture edges or inside the original 4:3 area. Applies when you launch the game."
+group = "Display"
+type = "choice"
+default = "edges"
+
+[[option.choice]]
+value = "edges"
+label = "Screen edges"
+
+[[option.choice]]
+value = "native"
+label = "4:3 area"
+
 [[plugin]]
 feature = "widescreen"
 id = "mm8.widescreen"

@@ -267,6 +267,7 @@ static void mm8_widescreen_place_window(void) {
 
 static void mm8_widescreen_activate(void) {
     gpu_ws_mmx6_set_freshfix(0);
+    psx_mod_widescreen_hud_position(1, 0);
     if (!s_tile_arena)
         s_tile_arena = psx_mod_alloc_gpu_dma_memory(2u * MM8_TILE_ARENA_BYTES, 16u);
     if (!s_tile_arena) return;
@@ -279,6 +280,9 @@ static void mm8_widescreen_activate(void) {
                 psx_mod_widescreen_set_anchor(0);
                 psx_mod_enable_drawable_hor_plus();
                 gpu_ws_set_early_void();
+                const int edges = !psx_mod_option_value("mm8.enhancement.widescreen",
+                    "widescreen", "hud-position", v, (uint32_t)sizeof v) || strcmp(v, "native");
+                psx_mod_widescreen_hud_position(edges, 1);
                 return;
             }
             if (!strcmp(v, "left")) s_camera_mode = 1;
