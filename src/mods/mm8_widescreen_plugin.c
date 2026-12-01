@@ -33,6 +33,11 @@
  * because the map lookup naturally fetches the neighbouring columns.
  */
 extern void gpu_ws_mmx6_set_freshfix(int on);
+extern int psx_mod_widescreen_y_margin(void);
+extern void gpu_ws_set_early_void(void);
+
+
+static int s_window_canvas;
 
 /*
  * Tile-packet arena relocation (func_800F98D8 entry).
@@ -62,12 +67,13 @@ extern void gpu_ws_mmx6_set_freshfix(int on);
 #define MM8_TILE_PKT_PTR     0x1F800010u
 #define MM8_TILE_ARENA_A     0x801C73FCu
 #define MM8_TILE_ARENA_B     0x801CB3FCu
-#define MM8_TILE_ARENA_BYTES 0x8000u        /* 2048 packets; the reveal needs <= 1344 */
+#define MM8_TILE_ARENA_BYTES (3u * 17u * (21u + 2u * 44u) * 16u)
 
 static uint32_t s_tile_arena = 0;            /* our A|B pair, 0 = not allocated */
 
 static void mm8_widescreen_tile_arena(void) {
-    if (psx_mod_widescreen_x_margin_left() <= 0 &&
+    if (psx_mod_widescreen_y_margin() <= 0 &&
+        psx_mod_widescreen_x_margin_left() <= 0 &&
         psx_mod_widescreen_x_margin_right() <= 0) return;
     if (!s_tile_arena) return;
     const uint32_t ptr = psx_mod_read_word(MM8_TILE_PKT_PTR);
@@ -192,6 +198,16 @@ static int mm8_scene_is_tiled(void) {
 
 static void mm8_widescreen_place_window(void) {
     const int32_t extra = psx_mod_widescreen_extra();
+    if (s_window_canvas) {
+        const int32_t margin = extra / 2;
+        if (!margin || !mm8_scene_is_tiled()) {
+            psx_mod_widescreen_set_window(-1, 0, 0);
+            return;
+        }
+        psx_mod_widescreen_set_window(-1, margin - mm8_content_px(-1, margin),
+                                     margin - mm8_content_px(+1, margin));
+        return;
+    }
     if (extra <= 0) return;
     if (!mm8_scene_is_tiled()) {          /* no evidence either way: no borders */
         psx_mod_widescreen_set_window(s_camera_mode == 3 ? extra / 2 : -1, 0, 0);
@@ -248,17 +264,25 @@ static void mm8_widescreen_place_window(void) {
 
 static void mm8_widescreen_activate(void) {
     gpu_ws_mmx6_set_freshfix(0);
-    (void)psx_mod_set_fixed_display_aspect(16u, 9u);
     if (!s_tile_arena)
         s_tile_arena = psx_mod_alloc_gpu_dma_memory(2u * MM8_TILE_ARENA_BYTES, 16u);
+    if (!s_tile_arena) return;
     {
         char v[32];
         s_camera_mode = 3;
         if (psx_mod_option_value("mm8.enhancement.widescreen", "widescreen", "camera", v, (uint32_t)sizeof v)) {
+            if (!strcmp(v, "window")) {
+                s_window_canvas = 1;
+                psx_mod_widescreen_set_anchor(0);
+                psx_mod_enable_drawable_hor_plus();
+                gpu_ws_set_early_void();
+                return;
+            }
             if (!strcmp(v, "left")) s_camera_mode = 1;
             else if (!strcmp(v, "center")) s_camera_mode = 0;
             else if (!strcmp(v, "smart")) s_camera_mode = 3;
         }
+        (void)psx_mod_set_fixed_display_aspect(16u, 9u);
         psx_mod_widescreen_set_anchor(s_camera_mode);
     }
 }
@@ -368,4 +392,29 @@ PSX_MOD_CONSTRUCTOR(mm8_register_widescreen_plugin) {
         "mm8.widescreen", 0x80101C54u, mm8_widescreen_spawn_window);
     (void)psx_mod_register_function_entry_plugin(
         "mm8.widescreen", 0x800F98D8u, mm8_widescreen_world_gate);
+}
+/* CPS continuation from the two original JALs into func_800F99F8. The
+ * helper increments scratch +10 by 16 for every visited row, even empty
+ * ones. Use that cursor on return; no host iterator state survives a yield. */
+uint32_t mm8_vert_column_run(struct CPUState *cpu, int first) {
+    const int m = psx_mod_widescreen_y_margin();
+    if (!s_window_canvas || !psx_mod_read_byte(MM8_PLAYER_ACTOR)) return 0x800F99F8u;
+    const uint32_t scratch = cpu->gpr[16];
+    const int col = (int16_t)psx_mod_read_half(scratch + 4);
+    const int cam = (int16_t)psx_mod_read_half(scratch + 2);
+    if (col < 0 || col >= 512) return 0x800F99B4u;
+    if (!m) return 0x800F99F8u;
+    int world = first ? (cam - m) & ~15 : cam + (int16_t)psx_mod_read_half(scratch + 10);
+    if (world < 0) world = 0;
+    const int end = cam + 240 + m;
+    if (world >= end || world >= 8192) return 0x800F99B4u;
+    const int row = world / 16;
+    const int rows = (end - world + 15) / 16;
+    const int to_seam = 16 - (row & 15);
+    psx_mod_write_half(scratch + 6, (uint16_t)row);
+    psx_mod_write_half(scratch + 10, (uint16_t)(world - cam));
+    cpu->gpr[4] = scratch;
+    cpu->gpr[5] = (uint32_t)(rows < to_seam ? rows : to_seam);
+    cpu->gpr[31] = 0x800F99A8u;  /* next run, or exit at 0x800F99B4 */
+    return 0x800F99F8u;
 }

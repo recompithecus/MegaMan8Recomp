@@ -148,31 +148,9 @@ fmv_pack = "game-assets/movies/pack"
 offer   = true
 full_2d = true
 
-# Anchor the native-wide reveal on the LEFT: the wide frame's left edge is
-# exactly the 4:3 left edge and the whole 106 px is revealed on the right. MM8's
-# gameplay is authored against that left edge (the camera clamps at the map's
-# left boundary, the player is walled at the screen edge, stages start with the
-# camera at Xmin), so a centred reveal either shows un-authored map on the left
-# at every boundary or needs the camera moved off its authored positions to
-# hide it (the retired camera-inset hack — foreground and playable area then
-# disagreed). Left-anchored, background / foreground / walkable area line up
-# with 4:3 by construction and the player simply sees further ahead.
-nw_anchor = "dynamic"   # the widescreen plugin's Camera option picks left / center / dynamic ("smart") at activation
-# ...but only while the stage world is drawn (frames the [widescreen.bg2d]
-# tile renderer ran). The pause menu, title, stage select, results and boss
-# intro draw their own fixed 320-wide layouts; centred, they sit in the middle
-# of the wide frame with the reveal split both sides (the pause wipe hides the
-# flip: the stage renderer stops on the black frame).
+# The opt-in spike adds equal margins without moving the stage camera.
+nw_anchor = "center"
 nw_anchor_gate = "bg2d"
-# Border painted over presented columns that fall beyond the authored map
-# (stage starts / room ends under the centred and smart cameras, vertical
-# shafts). Any PNG; scaled to the wide frame; the plugin reports the void
-# columns from the camera bounds.
-nw_border = "assets/widescreen_border.png"
-# ...and paint the same image into the window's pillarbox side bars when a 4:3
-# frame meets a wide window (widescreen off in fullscreen, menus): the loading
-# screen's Metool pattern instead of black. Movies keep the cinematic black.
-border_43 = true
 
 # HUD re-anchoring. MM8 builds the player health/weapon/life HUD into a
 # dedicated double-buffered GP0 packet arena, separate from the background tile
