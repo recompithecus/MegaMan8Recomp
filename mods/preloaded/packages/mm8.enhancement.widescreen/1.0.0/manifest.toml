@@ -16,10 +16,44 @@ game_id = "SLUS-00453"
 
 [[feature]]
 id = "widescreen"
-name = "Widescreen (Experimental)"
+name = "Window camera (Experimental)"
 description = "Render Mega Man 8 at a wider field of view instead of 4:3. Experimental: background and HUD edge behaviour at the revealed margins is still being validated."
 group = "Display"
 default_enabled = false
+
+[[option]]
+feature = "widescreen"
+id = "hud-position"
+label = "HUD Position"
+description = "Dock the gameplay HUD to the picture's top-left edge or leave it in the original 4:3 area. Applies when you launch the game."
+group = "Display"
+type = "choice"
+default = "edges"
+
+[[option.choice]]
+value = "edges"
+label = "Screen edges"
+
+[[option.choice]]
+value = "native"
+label = "4:3 area"
+
+[[option]]
+feature = "widescreen"
+id = "pixel-scale"
+label = "Pixel scale"
+description = "Integer uses whole-number PS1 pixel scaling. Sharp fit follows the drawable aspect. Applies when you launch the game."
+group = "Display"
+type = "choice"
+default = "integer"
+
+[[option.choice]]
+value = "integer"
+label = "Integer"
+
+[[option.choice]]
+value = "sharp-fit"
+label = "Sharp fit"
 
 [[plugin]]
 feature = "widescreen"
