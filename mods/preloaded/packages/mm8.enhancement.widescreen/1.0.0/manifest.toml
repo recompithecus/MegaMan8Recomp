@@ -25,7 +25,7 @@ default_enabled = false
 feature = "widescreen"
 id = "camera"
 label = "Camera"
-description = "Where the wide picture sits over the stage. Smart: anchored on the 4:3 left edge at a stage start, opening to centred as the stage appears on both sides, anchored right where the stage runs out — so an empty side is simply not shown. Centered: half the reveal each side, with a border where the stage has no map. Left: the 4:3 left edge is the wide left edge, all of the reveal on the right."
+description = "Where the wide picture sits over the stage. Smart: anchored on the 4:3 left edge at a stage start, opening to centred as the stage appears on both sides, anchored right where the stage runs out — so an empty side is simply not shown. Centered: half the reveal each side, with a border where the stage has no map. Left: the 4:3 left edge is the wide left edge, all of the reveal on the right. Window: show more on either axis as the window changes shape."
 group = "Display"
 type = "choice"
 default = "smart"
@@ -41,6 +41,44 @@ label = "Centered with borders"
 [[option.choice]]
 value = "left"
 label = "Left edge anchored"
+
+[[option.choice]]
+value = "window"
+label = "Window"
+
+[[option]]
+feature = "widescreen"
+id = "hud-position"
+label = "HUD Position"
+description = "With the Window camera, keep the HUD at the picture edges or inside the original 4:3 area. Applies when you launch the game."
+group = "Display"
+type = "choice"
+default = "edges"
+
+[[option.choice]]
+value = "edges"
+label = "Screen edges"
+
+[[option.choice]]
+value = "native"
+label = "4:3 area"
+
+[[option]]
+feature = "widescreen"
+id = "pixel-scale"
+label = "Pixel scale"
+description = "With the Window camera and OpenGL, Integer draws each pixel at a whole-number size and shows more of the stage. Sharp fit uses fractional scaling to fit the picture. Small windows fall back to Sharp fit. Applies when you launch the game."
+group = "Display"
+type = "choice"
+default = "sharp-fit"
+
+[[option.choice]]
+value = "integer"
+label = "Integer"
+
+[[option.choice]]
+value = "sharp-fit"
+label = "Sharp fit"
 
 [[plugin]]
 feature = "widescreen"
