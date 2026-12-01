@@ -27,8 +27,9 @@ all stages, not to a stage number. It infers periodicity from content; it is
 not proof of an engine wrap flag. At the Tengu rooftop, layer 2 row 1 reads
 `00 a9 aa ab a9 aa ab a9 00 …`; layer 0 row 2 still has art under the left
 reveal (`00 90 91 92 …`). On the opening beach, nearer terrain does not extend
-left; the empty space there stays black. Fades, flashes, and loading still need
-full-window verification.
+left; the empty space there stays black. GL mirrors native full-band untextured overlays through the revealed
+rows. Black bars surround native Window scanouts. The coloured loading
+card itself does not fill the window, and fades/flashes lack a verified replay.
 
 ## HUD and screen-class audit
 
@@ -41,8 +42,8 @@ are not verified by a health/lives shot.
 
 | Screen | Intended class and placement | Review marker / status |
 |---|---|---|
-| Title | Native composition; logo and authored layout stay together | Title logo; not captured at both sizes |
-| Main menu | Centred menu/content | `GAME START`; not captured at both sizes |
+| Title | Native composition; logo and authored layout stay together | Title logo; timed attempt caught FMV instead |
+| Main menu | Centred menu/content | `GAME START`; timed attempt caught a blank transition |
 | Options | Centred menu/content | Option labels; not captured |
 | Stage select | Centred grid and subpanels | Robot Master portraits; not captured |
 | Stage / boss intro | Native frame for scripted artwork and timing | Stage name / boss portrait; not captured |
@@ -51,8 +52,8 @@ are not verified by a health/lives shot.
 | Auto's shop / bolt shop | Centred menu/content | Bolt price list and Auto; not captured |
 | Dialogue boxes | Centred readable overlay; world anchors stay with speakers | Speaker and text; not captured |
 | Results / password | Centred menu/content | Results or password heading; not captured |
-| FMV | Native scanout letterboxed in black; baked composition | MDEC/depth24 plus recognisable movie; runtime pins 4:3, not visually qualified here |
-| Game over | Centred menu/content | `GAME OVER` heading; not captured |
+| FMV | Native scanout letterboxed in black; baked composition | MDEC/depth24 plus recognisable movie; 4:3 with black margins verified at 16:9 and portrait |
+| Game over | Centred menu/content | `GAME OVER` verified in portrait after failed rooftop route; 16:9 missing |
 | Ending | Native frame for scripted art or film | Ending scene / credits; not captured |
 
 This inventory is not an exhaustive runtime classifier. The pause shots are
@@ -60,24 +61,33 @@ manual marker checks, not an automated test that fails on unclassed screens.
 
 ## Live resize and entity limits
 
-The vblank epilogue adopts the new budget for the next guest draw. OpenGL
-forces a redraw on drawable changes even for static scanouts, and can repeat
-the last complete picture while a parity surface is absent. Sway headless
-still shows bad frames at output-mode changes; with the game process stopped,
-a resize to 8K displayed its old surface in a corner. That reproduces one
-failure without any new game swap. It does not establish that all incorrect
-frames are compositor-only. Do not count live resize as passed.
+The vblank epilogue adopts the drawable and budget for the next guest draw.
+When gameplay has changed drawable mid-frame, do not swap the old canvas into
+it. If the new parity surface is absent, leave the last committed buffer
+alone; do not scale a hold texture to the new shape. On the beach, the game’s
+GL swap log (with SDL resize events) passed all 12 transitions with no stale
+layout commits and a 0–1 frame delay from the SDL event. Sway can still show
+an old buffer positioned in the new output before it receives the next one.
+The log is GL gameplay evidence, not a proof for every menu/backend.
 
-X spawn translates the sweep at `0x80101C54`; guarded keep-alive and on-screen
-sites are in `game.toml`. Y spawn inputs are still unchanged (`$a2/$a3` at
-`0x80101C54`; callers construct them at `0x80101B04/08`, `0x80101B98/A8`,
-`0x80101BB8/C4`, `0x80101C14/1C`). The fixed keep-alive Y bounds at
-`0x80104800/10` are `camY-56` and `camY+296`. The parametric bounds at
-`0x80104868/78` and the on-screen Y checks at `0x80104AB0/C4` and
-`0x80104B40/5C` are also unchanged. The sprite funnel at `0x800FA050` still
-has its native guest Y test. One intro screenshot shows an enemy above the
-native frame, but this only proves it was drawn, not expanded activation or
-keep-alive. The route did not reach a verified vertical climb or locked boss.
+Loading, title and the scripted stage/boss intro keep their authored
+composition while displayed natively. Loading animation and logo currently
+stay in one centred card; a separate full-window background needs a packet
+provenance probe. FMV keeps its 4:3 composition because the artwork is baked
+into the scanout. Ending remains unverified. The pause capture shows one
+circuit surround with inset panels, not independently anchored page-wide
+header/footer bands. It also shows diagonal seams; do not count it as a
+chrome pass. The table above remains the gate; no runtime screen classifier
+was proved.
+
+The actor path now translates Y spawn strips and grows the room-entry scan
+at `0x80101C54` using the configured vertical margin. The guarded Y keep-alive
+and on-screen sites in `game.toml` apply the same policy in generated and
+interpreted code. The `0x800FA050` Y loop steps through 16px tile rows and is
+not an actor bound; changing it alongside the separate tile continuation
+would duplicate work. The intro route did not demonstrate newly active
+actors in both expanded rows. The rooftop route fell to GAME OVER and a
+loading card rather than reaching a locked boss room.
 
 Both first real caps are **unproven**. Raising the test guards from +704/+256
 to +736/+288 allocated 1792×512 and 320×816 GL sidecars at 1× on aka;
