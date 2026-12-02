@@ -34,7 +34,8 @@ if [ ! -x "$recompiler" ]; then
 fi
 
 if [ "$game_only" = 1 ]; then
-    exec "$recompiler" --config game.toml "${extra[@]}"
+    "$recompiler" --config game.toml "${extra[@]}"
+    exec python3 tools/mm8_vert_cps.py
 fi
 
 disc=$(sed -n 's/^[[:space:]]*disc[[:space:]]*=[[:space:]]*"\([^"]*\)".*/\1/p' game.toml | head -1)
@@ -63,4 +64,5 @@ for profile in OpenBIOS SCPH1001; do
             > "generated/${profile}.emitter.sha")
     fi
 done
+python3 tools/mm8_vert_cps.py
 echo "regen: done — generated/ + psxrecomp/generated/ refreshed"
